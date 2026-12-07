@@ -49,6 +49,25 @@ npm run dev
 
 4. Open your browser and visit `http://localhost:5173`
 
+## Production / self-hosting
+
+Run the production build (SPA + the `/divar` proxy worker) on port **4002**:
+
+```bash
+npm run build
+npm start
+```
+
+To keep it running on a **Windows server** (PM2, auto-start after reboot,
+firewall and public/HTTPS access), follow
+[docs/windows-server.md](docs/windows-server.md):
+
+```powershell
+npm ci && npm run build
+pm2 start ecosystem.config.cjs
+pm2 save && pm2-startup install
+```
+
 ## Usage
 
 1. Select your desired area using the map
