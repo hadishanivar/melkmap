@@ -118,8 +118,11 @@ export function Root() {
         <div className="modal-box">
           <h3 className="font-bold text-xl">ملک‌مپ</h3>
           <h4 className="text-base italic mb-2 opacity-80">نقشه قیمت مسکن برای همه شهرهای ایران</h4>
-          <p className="text-sm mb-4">
-            ملک‌مپ یک اپلیکیشن <a href="https://github.com/nainemom/melk-map" target="_blank" className="link link-success">متن‌باز</a> است که آگهی‌های آپارتمان را از دیوار.ir می‌خواند و قیمت مسکن را در شهرهای مختلف ایران روی نقشه نمایش می‌دهد. چه در تهران، مشهد، اصفهان یا شهرهای کوچک‌تر جست‌وجو کنی، ملک‌مپ نمای روشن و مبتنی بر داده‌ای از بازار مسکن به تو می‌دهد.
+          <p className="text-sm mb-2">
+            ملک‌مپ یک اپلیکیشن مربوط به <span className="font-bold">Aria CRM</span> است که آگهی‌های آپارتمان را از <a href="https://divar.ir" target="_blank" className="link link-success">دیوار.ir</a> می‌خواند و قیمت مسکن را در شهرهای مختلف ایران روی نقشه نمایش می‌دهد. چه در تهران، مشهد، اصفهان یا شهرهای کوچک‌تر جست‌وجو کنی، ملک‌مپ نمای روشن و مبتنی بر داده‌ای از بازار مسکن به تو می‌دهد.
+          </p>
+          <p className="text-xs mb-4 opacity-70">
+            کد منبع در <a href="https://github.com/nainemom/melk-map" target="_blank" className="link link-success">گیت‌هاب</a>
           </p>
           <h3 className="font-bold text-lg mb-1">راهنمای رنگ‌ها</h3>
           <p className="text-xs italic mb-2 opacity-80">
