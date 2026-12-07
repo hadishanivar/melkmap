@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   fetchHouses,
   type FetchHousesFilters,
@@ -9,6 +9,7 @@ import { gradientStops, HousesMap, type HousesMapConfig } from "@/client/compone
 import { VscInfo, VscSettingsGear } from "react-icons/vsc";
 import { HousesFilters } from "@/client/components/HousesFilters";
 import { LuMagnet, LuStepBack } from "react-icons/lu";
+import { createDemoHouses } from "@/client/api/demo";
 
 
 export function Root() {
@@ -29,6 +30,16 @@ export function Root() {
   const [progress, setProgress] = useState<number>(0);
   const [progressText, setProgressText] = useState('');
   const [houses, setHouses] = useState<House[]>([]);
+
+  // `?demo=1` fills the map with sample listings (handy for previewing the map
+  // without hitting Divar). Remove this block if you don't want it.
+  const [isDemo, setIsDemo] = useState(false);
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).has("demo")) {
+      setHouses(createDemoHouses());
+      setIsDemo(true);
+    }
+  }, []);
 
   const crawlHouses = useAsync(async () => {
     if (crawlHouses.loading) return [];
@@ -65,22 +76,24 @@ export function Root() {
             </div>
           ) : polygon ? (
             <>
-              <LuStepBack className="size-5" /> Reset
+              <LuStepBack className="size-5" /> بازنشانی
             </>
           ) : (
             <>
-              <LuMagnet className="size-5" /> Crawl Divar
+              <LuMagnet className="size-5" /> دریافت از دیوار
             </>
           )}
         </button>
         <button
           onClick={()=>document.querySelector<HTMLDialogElement>('#filters-dialog')!.showModal()}
+          title="تنظیمات جست‌وجو"
           className="shrink-0 btn btn-md btn-square btn-soft"
         >
           <VscSettingsGear className="size-5" />
         </button>
         <button
           onClick={()=>document.querySelector<HTMLDialogElement>('#about-dialog')!.showModal()}
+          title="درباره"
           className="shrink-0 btn btn-md btn-soft btn-square"
         >
           <VscInfo className="size-5" />
@@ -89,12 +102,13 @@ export function Root() {
 
       <dialog id="filters-dialog" className="modal">
         <div className="modal-box">
-          <h3 className="font-bold text-lg">Filters</h3>
+          <h3 className="font-bold text-lg">تنظیمات جست‌وجو</h3>
+          <p className="text-xs opacity-70 mb-2">این فیلترها فقط روی درخواستی که به دیوار فرستاده می‌شود اثر می‌گذارند.</p>
           <div className="modal-action">
             <form method="dialog" className="w-full">
               <HousesFilters value={filters!} onChange={setFilters} />
               <div className="divider" />
-              <button className="btn btn-block btn-soft">Close</button>
+              <button className="btn btn-block btn-soft">بستن</button>
             </form>
           </div>
         </div>
@@ -102,17 +116,17 @@ export function Root() {
 
       <dialog id="about-dialog" className="modal">
         <div className="modal-box">
-          <h3 className="font-bold text-xl">Melk Map</h3>
-          <h4 className="text-base italic mb-2 opacity-80">Real Estate Price Visualizer for All Iranian Cities</h4>
-          <p className="text-sm mb-4">
-            Melk Map is an <a href="https://github.com/nainemom/melk-map" target="_blank" className="link link-success">open-source</a> web app that crawls apartment listings from Divar.ir and visualizes real estate prices across all cities in Iran. Whether you're searching in Tehran, Mashhad, Isfahan, or smaller towns, Melk Map gives you a clear, data-driven view of the housing market.
+          <h3 className="font-bold text-xl">ملک‌مپ</h3>
+          <h4 className="text-base italic mb-2 opacity-80">نقشه قیمت مسکن برای همه شهرهای ایران</h4>
+          <p className="text-sm mb-2">
+            ملک‌مپ یک اپلیکیشن مربوط به <span className="font-bold">Aria CRM</span> است که آگهی‌های آپارتمان را از <a href="https://divar.ir" target="_blank" className="link link-success">دیوار.ir</a> می‌خواند و قیمت مسکن را در شهرهای مختلف ایران روی نقشه نمایش می‌دهد. چه در تهران، مشهد، اصفهان یا شهرهای کوچک‌تر جست‌وجو کنی، ملک‌مپ نمای روشن و مبتنی بر داده‌ای از بازار مسکن به تو می‌دهد.
           </p>
-          <h3 className="font-bold text-lg mb-1">Map Legends</h3>
+          <p className="text-xs mb-4 opacity-70">
+            کد منبع در <a href="https://github.com/nainemom/melk-map" target="_blank" className="link link-success">گیت‌هاب</a>
+          </p>
+          <h3 className="font-bold text-lg mb-1">راهنمای رنگ‌ها</h3>
           <p className="text-xs italic mb-2 opacity-80">
-              Note: The price ranges and color indicators are relative to the selected area only. 
-              For example, a "Very Expensive" (red) property in one area search result may be in a completely 
-              different price range than a "Very Expensive" property in another area search result. This helps you 
-              better understand price variations within each specific region.
+            توجه: بازه‌های قیمت و رنگ‌ها فقط نسبت به محدوده انتخاب‌شده هستند. برای مثال یک ملک «خیلی گران» (قرمز) در یک جست‌وجو ممکن است بازه قیمتی کاملاً متفاوتی با ملک «خیلی گران» در جست‌وجوی دیگری داشته باشد. این کار به تو کمک می‌کند تغییرات قیمت را در هر محدوده بهتر بفهمی.
           </p>
           { gradientStops.map((gradientStop) => (
             <div key={gradientStop.t} className="flex items-center gap-2 mb-2 text-sm">
@@ -122,11 +136,17 @@ export function Root() {
           ))}
           <div className="modal-action">
             <form method="dialog" className="w-full">
-              <button className="btn btn-block btn-soft">Close</button>
+              <button className="btn btn-block btn-soft">بستن</button>
             </form>
           </div>
         </div>
       </dialog>
+
+      {isDemo && (
+        <div className="absolute bottom-2 left-2 z-20 badge badge-sm badge-soft" dir="rtl">
+          داده‌ی نمونه — حالت پیش‌نمایش
+        </div>
+      )}
 
       <HousesMap
         houses={houses ?? []}

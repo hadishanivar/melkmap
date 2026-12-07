@@ -43,8 +43,11 @@ export type FetchHousesFilters = {
   polygon: GeoJSON.Polygon | GeoJSON.MultiPolygon,
 }
 
+const CRAWL_CONCURRENCY = 4;
+
 export const fetchHouses = async (filters: FetchHousesFilters, progressFn?: ProgressFn<House[]>): Promise<House[]> => {
-  let returnValue: House[] = [];
+  const returnValue: House[] = [];
+  const seenTokens = new Set<string>();
 
   const fetchArea = async (bbox: BoundingBox) => {
     const viewport = await divarApi('/v8/mapview/viewport', {
@@ -89,7 +92,7 @@ export const fetchHouses = async (filters: FetchHousesFilters, progressFn?: Prog
     
 
     if (hasClusters) {
-      throw new Error('Large grid size!');
+      throw new Error('محدوده بیش از حد بزرگ است.');
     }
   
     for (const post of (viewport?.posts ?? [])) {
@@ -106,32 +109,53 @@ export const fetchHouses = async (filters: FetchHousesFilters, progressFn?: Prog
   
       const token = post?.map_pin_feature?.properties?.properties?.token;
       if (typeof token !== 'string') continue;
-      if (returnValue.some(x => x.token === token)) continue;
+      if (seenTokens.has(token)) continue;
+      seenTokens.add(token);
 
-      returnValue = [
-        ...returnValue,
-        {
-          token,
-          price,
-          size,
-          location: {
-            lat,
-            lng,
-          },
-        }
-      ]
+      returnValue.push({
+        token,
+        price,
+        size,
+        location: {
+          lat,
+          lng,
+        },
+      });
     }
   }
 
   const bboxes = generateGridOverPolygon(filters.polygon, 1);
+  let cursorIndex = 0;
 
-  progressFn?.(0, 'Start fetching...', returnValue);
+  progressFn?.(0, 'در حال شروع…', returnValue.slice());
 
-  let currentBboxNum = 1;
-  for (const bbpx of bboxes) {
-    progressFn?.(currentBboxNum / bboxes.length, `Fetching ${currentBboxNum}/${bboxes.length} bounding boxes...`, returnValue);
-    await fetchArea(bbpx);
-    currentBboxNum += 1;
+  // Fetch several grid cells in parallel: a 1km grid over a city easily means
+  // hundreds of cells, and doing them one-by-one made crawling painfully slow.
+  let done = 0;
+  let failures = 0;
+
+  const runCell = async (bbox: BoundingBox) => {
+    try {
+      await fetchArea(bbox);
+    } catch {
+      failures += 1;
+    }
+    done += 1;
+    progressFn?.(done / bboxes.length, `دریافت ${done.toLocaleString('fa-IR')} از ${bboxes.length.toLocaleString('fa-IR')} محدوده…`, returnValue.slice());
+  };
+
+  await Promise.all(
+    Array.from({ length: Math.min(CRAWL_CONCURRENCY, bboxes.length) }, async () => {
+      while (done + failures < bboxes.length) {
+        const bbox = bboxes[cursorIndex++];
+        if (!bbox) return;
+        await runCell(bbox);
+      }
+    })
+  );
+
+  if (bboxes.length > 0 && failures === bboxes.length) {
+    throw new Error('تعداد آگهی‌های این محدوده برای دیوار زیاد است. محدوده کوچک‌تری انتخاب کن و دوباره تلاش کن.');
   }
 
   return returnValue;

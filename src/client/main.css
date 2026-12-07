@@ -3,3 +3,20 @@
   exclude: rootscrollgutter;
 }
 @import "maplibre-gl/dist/maplibre-gl.css";
+
+/* Self-hosted Vazirmatn (variable, OFL — see public/fonts/OFL.txt) */
+@font-face {
+  font-family: "Vazirmatn";
+  src: url("/fonts/Vazirmatn-Variable.woff2") format("woff2-variations");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@theme {
+  --font-sans: "Vazirmatn", "Tahoma", "Segoe UI", ui-sans-serif, system-ui, sans-serif;
+}
+
+body {
+  font-family: var(--font-sans);
+}
