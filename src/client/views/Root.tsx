@@ -8,7 +8,7 @@ import { useAsync, useLocalStorage } from "react-use";
 import { gradientStops, HousesMap, type HousesMapConfig } from "@/client/components/HousesMap";
 import { VscInfo, VscSettingsGear } from "react-icons/vsc";
 import { HousesFilters } from "@/client/components/HousesFilters";
-import { LuMagnet, LuStepBack } from "react-icons/lu";
+import { LuBuilding2, LuHand, LuMagnet, LuStepBack } from "react-icons/lu";
 import { createDemoHouses } from "@/client/api/demo";
 
 
@@ -59,9 +59,14 @@ export function Root() {
     });
   }, [filters, polygon]);
 
+  // t=0 (cheapest, white) sits on the right so it reads first in RTL
+  const legendGradient = `linear-gradient(to right, ${gradientStops
+    .map((stop) => `rgb(${stop.color.join(", ")}) ${((1 - stop.t) * 100).toFixed(1)}%`)
+    .join(", ")})`;
+
   return (
     <div className="h-svh w-svw relative">
-      <div className="flex items-center justify-end backdrop-blur-sm backdrop-contrast-75 z-10 absolute bottom-2 left-1/2 -translate-x-1/2 w-xl mx-auto max-w-[calc(100svw-16px)] rounded-lg p-2 gap-2">
+      <div className="flex items-center z-10 absolute bottom-3 left-1/2 -translate-x-1/2 w-lg mx-auto max-w-[calc(100svw-16px)] rounded-2xl border border-base-content/10 bg-base-100/70 backdrop-blur-md shadow-lg p-2 gap-2">
         <button
           onClick={() => {
             setPolygon(polygon ? undefined : highlightedPolygon);
@@ -115,32 +120,52 @@ export function Root() {
       </dialog>
 
       <dialog id="about-dialog" className="modal">
-        <div className="modal-box">
-          <h3 className="font-bold text-xl">ملک‌مپ</h3>
-          <h4 className="text-base italic mb-2 opacity-80">نقشه قیمت مسکن برای همه شهرهای ایران</h4>
-          <p className="text-sm mb-2">
-            ملک‌مپ یک اپلیکیشن مربوط به <span className="font-bold">Aria CRM</span> است که آگهی‌های آپارتمان را از <a href="https://divar.ir" target="_blank" className="link link-success">دیوار.ir</a> می‌خواند و قیمت مسکن را در شهرهای مختلف ایران روی نقشه نمایش می‌دهد. چه در تهران، مشهد، اصفهان یا شهرهای کوچک‌تر جست‌وجو کنی، ملک‌مپ نمای روشن و مبتنی بر داده‌ای از بازار مسکن به تو می‌دهد.
-          </p>
-          <p className="text-xs mb-4 opacity-70">
-            کد منبع در <a href="https://github.com/nainemom/melk-map" target="_blank" className="link link-success">گیت‌هاب</a>
-          </p>
-          <h3 className="font-bold text-lg mb-1">راهنمای رنگ‌ها</h3>
-          <p className="text-xs italic mb-2 opacity-80">
-            توجه: بازه‌های قیمت و رنگ‌ها فقط نسبت به محدوده انتخاب‌شده هستند. برای مثال یک ملک «خیلی گران» (قرمز) در یک جست‌وجو ممکن است بازه قیمتی کاملاً متفاوتی با ملک «خیلی گران» در جست‌وجوی دیگری داشته باشد. این کار به تو کمک می‌کند تغییرات قیمت را در هر محدوده بهتر بفهمی.
-          </p>
-          { gradientStops.map((gradientStop) => (
-            <div key={gradientStop.t} className="flex items-center gap-2 mb-2 text-sm">
-              <div className="rounded-full size-3" style={{ background: `rgba(${gradientStop.color.join(',')})`}}/>
-              <p className="">{gradientStop.title}</p>
+        <div className="modal-box max-w-lg p-0 overflow-hidden rounded-2xl">
+          <div className="flex items-center gap-3 p-5 bg-primary/10">
+            <div className="grid place-items-center size-12 shrink-0 rounded-2xl bg-primary/15 text-primary">
+              <LuBuilding2 className="size-6" />
             </div>
-          ))}
-          <div className="modal-action">
-            <form method="dialog" className="w-full">
+            <div className="min-w-0">
+              <h3 className="font-bold text-xl leading-tight">ملک‌مپ</h3>
+              <p className="text-xs opacity-70 mt-1">نقشه قیمت مسکن برای همه شهرهای ایران</p>
+            </div>
+          </div>
+
+          <div className="p-5">
+            <p className="text-sm leading-7 opacity-90">
+              ملک‌مپ یک اپلیکیشن مربوط به <span className="font-bold">Aria CRM</span> است که آگهی‌های آپارتمان را از <a href="https://divar.ir" target="_blank" className="link link-success">دیوار.ir</a> می‌خواند و قیمت مسکن را در شهرهای مختلف ایران روی نقشه نمایش می‌دهد. چه در تهران، مشهد، اصفهان یا شهرهای کوچک‌تر جست‌وجو کنی، ملک‌مپ نمای روشن و مبتنی بر داده‌ای از بازار مسکن به تو می‌دهد.
+            </p>
+
+            <div className="mt-5">
+              <h4 className="font-bold text-sm mb-2">راهنمای رنگ‌ها</h4>
+              <div className="h-3 w-full rounded-full ring-1 ring-base-content/15" style={{ background: legendGradient }} />
+              <div className="flex justify-between text-[11px] opacity-70 mt-1.5">
+                <span>ارزان</span>
+                <span>متوسط</span>
+                <span>گران</span>
+                <span>لوکس</span>
+              </div>
+              <p className="text-xs leading-6 opacity-70 mt-3">
+                رنگ هر نقطه نشان می‌دهد قیمت آن ملک در کجای بازه‌ی همین جست‌وجو قرار دارد. این بازه فقط نسبت به محدوده‌ی انتخاب‌شده است؛ یعنی «گران» در یک محله ممکن است از «ارزان» در محله‌ای دیگر ارزان‌تر باشد.
+              </p>
+            </div>
+
+            <form method="dialog" className="mt-5">
               <button className="btn btn-block btn-soft">بستن</button>
             </form>
           </div>
         </div>
+        <form method="dialog" className="modal-backdrop">
+          <button>بستن</button>
+        </form>
       </dialog>
+
+      {!houses.length && !crawlHouses.loading && (
+        <div className="absolute bottom-20 left-1/2 -translate-x-1/2 z-10 pointer-events-none flex items-center gap-2 rounded-full border border-base-content/10 bg-base-100/70 backdrop-blur-md px-4 py-2 text-xs shadow-lg whitespace-nowrap max-w-[calc(100svw-16px)]">
+          <LuHand className="size-4 opacity-70" />
+          محدوده مورد نظرت را وسط نقشه قرار بده و «دریافت از دیوار» را بزن
+        </div>
+      )}
 
       {isDemo && (
         <div className="absolute bottom-2 left-2 z-20 badge badge-sm badge-soft" dir="rtl">
