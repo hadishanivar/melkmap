@@ -1,6 +1,6 @@
 import { Map } from "react-map-gl/maplibre";
-import DeckGL, { ScatterplotLayer, type MapViewState, GeoJsonLayer } from "deck.gl";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import DeckGL, { GeoJsonLayer, ScatterplotLayer, type MapViewState } from "deck.gl";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { type FetchHousesFilters, type House } from "@/client/api";
 import { useAsync } from "react-use";
 import { ofetch } from "ofetch";
@@ -18,18 +18,68 @@ export type HousesMapConfig = {
 
 // eslint-disable-next-line react-refresh/only-export-components
 export const gradientStops: { t: number; color: [number, number, number]; title: string }[] = [
-  { t: 0.0, color: [255, 255, 255], title: "0–15% (very cheap)" },
-  { t: 0.15, color: [200, 255, 200], title: "15–20%" },
-  { t: 0.2, color: [120, 220, 120], title: "20–35%" },
-  { t: 0.35, color: [0, 180, 0], title: "35–50%" },
-  { t: 0.5, color: [255, 255, 100], title: "50–65%" },
-  { t: 0.65, color: [255, 180, 0], title: "65–75%" },
-  { t: 0.75, color: [255, 90, 0], title: "75–88%" },
-  { t: 0.88, color: [255, 0, 0], title: "88–100% (very expensive)" },
-  { t: 1.0, color: [110, 0, 0], title: "Top 1–2% (extremely high-end)" },
+  { t: 0.0, color: [255, 255, 255], title: "۰ تا ۱۵٪ (خیلی ارزان)" },
+  { t: 0.15, color: [200, 255, 200], title: "۱۵ تا ۲۰٪" },
+  { t: 0.2, color: [120, 220, 120], title: "۲۰ تا ۳۵٪" },
+  { t: 0.35, color: [0, 180, 0], title: "۳۵ تا ۵۰٪" },
+  { t: 0.5, color: [255, 255, 100], title: "۵۰ تا ۶۵٪" },
+  { t: 0.65, color: [255, 180, 0], title: "۶۵ تا ۷۵٪" },
+  { t: 0.75, color: [255, 90, 0], title: "۷۵ تا ۸۸٪" },
+  { t: 0.88, color: [255, 0, 0], title: "۸۸ تا ۱۰۰٪ (خیلی گران)" },
+  { t: 1.0, color: [110, 0, 0], title: "بالاترین ۱ تا ۲٪ (بسیار لوکس)" },
 ];
 
+const faNumber = new Intl.NumberFormat("fa-IR");
+
 const getPrice = (d: House, c?: HousesMapConfig['colors']) => c === 'totalPrice' ? (d.price ?? 0) * (d.size ?? 0) : (d.price ?? 0);
+
+/** Interpolates the price gradient. Runs once per house instead of once per frame. */
+const colorAt = (t: number): [number, number, number] => {
+  if (!Number.isFinite(t)) return gradientStops[gradientStops.length - 1].color;
+  for (let i = 0; i < gradientStops.length - 1; i++) {
+    const curr = gradientStops[i];
+    const next = gradientStops[i + 1];
+    if (t >= curr.t && t <= next.t) {
+      const localT = (t - curr.t) / (next.t - curr.t);
+      return [
+        Math.round(curr.color[0] + (next.color[0] - curr.color[0]) * localT),
+        Math.round(curr.color[1] + (next.color[1] - curr.color[1]) * localT),
+        Math.round(curr.color[2] + (next.color[2] - curr.color[2]) * localT),
+      ];
+    }
+  }
+  return gradientStops[gradientStops.length - 1].color;
+};
+
+type Bounds = { minLng: number; minLat: number; maxLng: number; maxLat: number };
+type District = { feature: Feature<Polygon | MultiPolygon> } & Bounds;
+
+/** Cheap bounding box of a (multi)polygon, used to skip turf's point-in-polygon for most districts. */
+const boundsOf = (coordinates: unknown): Bounds => {
+  let minLng = Infinity;
+  let minLat = Infinity;
+  let maxLng = -Infinity;
+  let maxLat = -Infinity;
+
+  const walk = (coords: unknown) => {
+    if (!Array.isArray(coords)) return;
+    if (typeof coords[0] === "number") {
+      const [lng, lat] = coords as [number, number];
+      if (lng < minLng) minLng = lng;
+      if (lng > maxLng) maxLng = lng;
+      if (lat < minLat) minLat = lat;
+      if (lat > maxLat) maxLat = lat;
+      return;
+    }
+    for (const child of coords) walk(child);
+  };
+
+  walk(coordinates);
+  return { minLng, minLat, maxLng, maxLat };
+};
+
+const POINT_RADIUS = 4.5;
+const POINT_RADIUS_DIMMED = 2.5;
 
 export function HousesMap({
   houses,
@@ -49,13 +99,15 @@ export function HousesMap({
   const [hovered, setHovered] = useState<House | null>(null);
   const [dimmHovered, setDimmHovered] = useState<boolean>(false);
   const [dimmed, setDimmed] = useState(false);
+
   const geoData = useAsync(() =>
     ofetch<GeoJSON.FeatureCollection>("/geoBoundaries-IRN-ADM4_simplified.geojson", {
       responseType: "json",
     })
   );
 
-  const { min, max, data, latitude, longitude } = useMemo(() => {
+  // Prices, colours and the centroid are computed once per data/config change.
+  const { data, colors, latitude, longitude } = useMemo(() => {
     const data = houses.filter(
       (x) =>
         typeof x.price === "number" &&
@@ -63,13 +115,34 @@ export function HousesMap({
         typeof x.location.lat === "number" &&
         typeof x.location.lng === "number"
     );
-    const sortedPrices = data.map((x) => getPrice(x, config?.colors)).sort((a, b) => a - b);
+
+    const prices = new Float64Array(data.length);
+    let latSum = 0;
+    let lngSum = 0;
+
+    for (let i = 0; i < data.length; i++) {
+      const house = data[i];
+      prices[i] = getPrice(house, config?.colors);
+      latSum += house.location!.lat;
+      lngSum += house.location!.lng;
+    }
+
+    const sorted = prices.slice().sort();
+    const min = data.length ? sorted[Math.floor((sorted.length - 1) * gradientStops[1].t)] : 0;
+    const max = data.length ? sorted[Math.floor((sorted.length - 1) * gradientStops[gradientStops.length - 2].t)] : 0;
+    const span = max - min || 1;
+
+    const colors = new Array<[number, number, number]>(data.length);
+    for (let i = 0; i < data.length; i++) {
+      const t = (Math.max(min, Math.min(prices[i], max)) - min) / span;
+      colors[i] = colorAt(t);
+    }
+
     return {
       data,
-      min: sortedPrices[Math.floor((sortedPrices.length - 1) * gradientStops[1].t)],
-      max: sortedPrices[Math.floor((sortedPrices.length - 1) * gradientStops[gradientStops.length - 2].t)],
-      longitude: data.length ? data.reduce((p, c) => p + c.location!.lng, 0) / data.length : undefined,
-      latitude: data.length ? data.reduce((p, c) => p + c.location!.lat, 0) / data.length : undefined,
+      colors,
+      latitude: data.length ? latSum / data.length : undefined,
+      longitude: data.length ? lngSum / data.length : undefined,
     };
   }, [config?.colors, houses]);
 
@@ -79,103 +152,133 @@ export function HousesMap({
     zoom: 10,
   });
 
+  // Re-centre only on the first batch of results: re-centring on every crawl
+  // progress tick made the map jump around (and fought with user panning).
+  const hasCentered = useRef(false);
   useEffect(() => {
+    if (!data.length) {
+      hasCentered.current = false;
+      return;
+    }
+    if (hasCentered.current) return;
+    hasCentered.current = true;
     if (latitude && longitude && !isNaN(latitude) && !isNaN(longitude)) {
       setViewState((p) => ({ ...p, latitude, longitude }));
     }
-  }, [latitude, longitude]);
+  }, [data.length, latitude, longitude]);
+
+  // Districts with pre-computed bounds: a point-in-polygon test only runs for the
+  // (usually one) district whose bounding box contains the map centre.
+  const districts = useMemo<District[]>(() => {
+    if (!geoData.value) return [];
+    const output: District[] = [];
+    for (const feature of geoData.value.features) {
+      const geometry = feature.geometry as Geometry | null;
+      if (!geometry || (geometry.type !== "Polygon" && geometry.type !== "MultiPolygon")) continue;
+      output.push({
+        feature: feature as Feature<Polygon | MultiPolygon>,
+        ...boundsOf(geometry.coordinates),
+      });
+    }
+    return output;
+  }, [geoData.value]);
 
   const [highlightedPolygon, setHighlightedPolygon] = useState<Feature<Geometry> | undefined>();
-  const highlightTimout = useRef<ReturnType<typeof setTimeout>>(setTimeout(() => null));
+
+  const { latitude: viewLatitude, longitude: viewLongitude } = viewState;
+
   useEffect(() => {
-    highlightTimout.current = setTimeout(() => {
-      if (locked || polygon || !geoData.value) return;
-      const centerPoint = point([viewState.longitude, viewState.latitude]);
-      const match = geoData.value.features.find((feature) => {
-        const geometry = feature.geometry as Geometry;
-        if (geometry.type !== "Polygon" && geometry.type !== "MultiPolygon") return false;
-        return booleanPointInPolygon(centerPoint, feature as Feature<Polygon | MultiPolygon>);
-      });
-      
-      setHighlightedPolygon(match ?? undefined);
-      onHighlightChange?.(match ? match.geometry as never : undefined);
-    }, 100);
+    if (locked || polygon || !districts.length) return;
 
-    return () => {
-      clearTimeout(highlightTimout.current);
-    }
-  }, [geoData.value, locked, onHighlightChange, polygon, viewState] as never);
+    const timer = setTimeout(() => {
+      const lat = viewLatitude;
+      const lng = viewLongitude;
+      const centerPoint = point([lng, lat]);
+      const match = districts.find(
+        (d) =>
+          lng >= d.minLng &&
+          lng <= d.maxLng &&
+          lat >= d.minLat &&
+          lat <= d.maxLat &&
+          booleanPointInPolygon(centerPoint, d.feature)
+      );
 
+      setHighlightedPolygon((prev) => (prev === match?.feature ? prev : match?.feature));
+      onHighlightChange?.(match ? (match.feature.geometry as never) : undefined);
+    }, 120);
 
-  const heatLayer = new ScatterplotLayer({
-    id: "house-layer",
-    data,
-    getPosition: (d: House) => [d.location?.lng ?? 0, d.location?.lat ?? 0],
-    getRadius: dimmed ? 25 : 120,
-    radiusUnits: "meters",
-    getFillColor: (d: House) => {
-      const price = getPrice(d, config?.colors);
-      const t = (Math.max(min, Math.min(price, max)) - min) / (max - min);
-      let color: [number, number, number] = gradientStops[gradientStops.length - 1].color;
-      for (let i = 0; i < gradientStops.length - 1; i++) {
-        const curr = gradientStops[i];
-        const next = gradientStops[i + 1];
-        if (t >= curr.t && t <= next.t) {
-          const localT = (t - curr.t) / (next.t - curr.t);
-          const r = Math.round(curr.color[0] + (next.color[0] - curr.color[0]) * localT);
-          const g = Math.round(curr.color[1] + (next.color[1] - curr.color[1]) * localT);
-          const b = Math.round(curr.color[2] + (next.color[2] - curr.color[2]) * localT);
-          color = [r, g, b];
-          break;
-        }
-      }
-      return color;
-    },
-    onHover: ({ object }) => {
-      setHovered(object as House);
-    },
-    onClick: !dimmHovered ? ({ object }) => {
+    return () => clearTimeout(timer);
+  }, [districts, locked, onHighlightChange, polygon, viewLatitude, viewLongitude]);
+
+  const handleHover = useCallback(({ object }: { object?: unknown }) => {
+    const next = (object as House) ?? null;
+    setHovered((prev) => (prev === next ? prev : next));
+  }, []);
+
+  const handleClick = useCallback(
+    ({ object }: { object?: unknown }) => {
+      if (dimmHovered || !object) return;
       window.open(`https://divar.ir/v/${(object as House).token}`, "_blank");
-    } : undefined,
-    opacity: dimmed ? 0.2 : 0.4,
-    stroked: false,
-    pickable: !dimmHovered,
-    updateTriggers: {
-      getFillColor: config,
-    }
-  });
+    },
+    [dimmHovered]
+  );
 
-  const geoLayer = new GeoJsonLayer({
-    id: "iran-admin2",
-    data: geoData.value,
-    pickable: !polygon && !locked,
-    stroked: !polygon && !locked,
-    filled: !polygon && !locked,
-    getFillColor: [255, 200, 100, 0],
-    getLineColor: [80, 80, 0],
-    getLineWidth: 0,
-  });
+  const handleViewStateChange = useCallback(({ viewState }: { viewState: unknown }) => {
+    setViewState(viewState as MapViewState);
+  }, []);
 
-  const hoverLayer = new GeoJsonLayer({
-    id: "highlighted-feature",
-    data: !polygon && !locked ? highlightedPolygon : undefined,
-    stroked: false,
-    filled: true,
-    getFillColor: [96, 93, 255, 90],
-  });
+  // One point per listing: constant pixel size, so every house reads as a dot
+  // instead of a fuzzy heat bubble. Layers are memoised, so hovering / panning
+  // never rebuilds the GPU attributes.
+  const housesLayer = useMemo(
+    () =>
+      new ScatterplotLayer<House>({
+        id: "house-points",
+        data,
+        getPosition: (d: House) => [d.location?.lng ?? 0, d.location?.lat ?? 0],
+        getRadius: dimmed ? POINT_RADIUS_DIMMED : POINT_RADIUS,
+        radiusUnits: "pixels",
+        radiusMinPixels: 1,
+        getFillColor: (_: House, { index }: { index: number }) => colors[index] as [number, number, number],
+        getLineColor: [8, 8, 8, 200],
+        getLineWidth: 1,
+        lineWidthUnits: "pixels",
+        lineWidthMinPixels: 0.5,
+        stroked: true,
+        opacity: dimmed ? 0.25 : 1,
+        pickable: !dimmHovered,
+        onHover: handleHover,
+        onClick: handleClick,
+        updateTriggers: {
+          getFillColor: colors,
+          getRadius: dimmed,
+        },
+      }),
+    [colors, data, dimmed, dimmHovered, handleClick, handleHover]
+  );
 
+  const hoverLayer = useMemo(
+    () =>
+      new GeoJsonLayer({
+        id: "highlighted-feature",
+        data: !polygon && !locked ? highlightedPolygon : undefined,
+        stroked: false,
+        filled: true,
+        getFillColor: [96, 93, 255, 90],
+        pickable: false,
+      }),
+    [highlightedPolygon, locked, polygon]
+  );
 
   return (
     <DeckGL
       viewState={viewState}
       controller={true}
-      onViewStateChange={({ viewState: newViewState }) => {
-        setViewState(newViewState as MapViewState);
-      }}
-      layers={[heatLayer, geoLayer, hoverLayer]}
+      onViewStateChange={handleViewStateChange}
+      layers={[housesLayer, hoverLayer]}
     >
-      <Map 
-        mapStyle={mapStyle} 
+      <Map
+        mapStyle={mapStyle}
         attributionControl={false}
         mapLib={maplibregl}
         localIdeographFontFamily="'Vazirmatn', 'Tahoma', 'Arial', sans-serif"
@@ -186,23 +289,19 @@ export function HousesMap({
             maplibregl.setRTLTextPlugin(
               'https://unpkg.com/@mapbox/mapbox-gl-rtl-text@0.2.3/mapbox-gl-rtl-text.min.js',
               true,
-              
             );
           }
         }}
       />
       {!locked && (
-        <div
-          className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-full pointer-events-none z-10"
-        >
-
+        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-full pointer-events-none z-10">
           { highlightedPolygon ? <LuMapPinCheckInside className="size-10 fill-primary" /> : <LuMapPinXInside className="size-10 fill-primary" /> }
-          
         </div>
       )}
       {hovered && (
-        <div className="absolute top-0 p-2 flex items-center justify-center gap-2 left-0 pointer-events-none z-10 text-white backdrop-blur-lg backdrop-contrast-75">
-          { Math.ceil((hovered.price * hovered.size) / 1000000).toLocaleString() }
+        <div className="absolute top-0 p-2 flex items-center justify-center gap-1 left-0 pointer-events-none z-10 text-white backdrop-blur-lg backdrop-contrast-75" dir="rtl">
+          <span>{ faNumber.format(Math.ceil(hovered.price * hovered.size)) }</span>
+          <span className="text-xs opacity-80">تومان</span>
         </div>
       )}
       {data.length > 0 && (
@@ -213,7 +312,7 @@ export function HousesMap({
           }}
           onPointerEnter={() => setDimmHovered(true)}
           onPointerLeave={() => setDimmHovered(false)}
-          title={dimmed ? "Show houses" : "Hide houses"}
+          title={dimmed ? "نمایش املاک" : "پنهان کردن املاک"}
           className="absolute top-2 right-2 z-20 btn btn-md btn-square btn-soft backdrop-blur-sm"
         >
           {dimmed ? <BiExpand className="size-5" /> : <BiCollapse className="size-5" />}
