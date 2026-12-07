@@ -8,6 +8,7 @@
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview",
+    "start": "vite preview",
     "deploy": "wrangler deploy",
     "fetch:ocm": "node scripts/fetch-osm.js > public/iran_admins.json"
   },

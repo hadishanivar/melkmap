@@ -299,9 +299,17 @@ export function HousesMap({
         </div>
       )}
       {hovered && (
-        <div className="absolute top-0 p-2 flex items-center justify-center gap-1 left-0 pointer-events-none z-10 text-white backdrop-blur-lg backdrop-contrast-75" dir="rtl">
-          <span>{ faNumber.format(Math.ceil(hovered.price * hovered.size)) }</span>
-          <span className="text-xs opacity-80">تومان</span>
+        <div
+          dir="rtl"
+          className="absolute top-2 left-2 z-10 pointer-events-none rounded-xl border border-white/10 bg-black/45 px-3 py-2 shadow-lg backdrop-blur-md"
+        >
+          <div className="flex items-baseline gap-1 text-white">
+            <span className="text-base font-bold">{ faNumber.format(Math.ceil(hovered.price * hovered.size)) }</span>
+            <span className="text-[11px] opacity-70">تومان</span>
+          </div>
+          <div className="mt-0.5 text-[11px] text-white/60">
+            هر متر { faNumber.format(hovered.price) } تومان • { faNumber.format(hovered.size) } متر
+          </div>
         </div>
       )}
       {data.length > 0 && (
